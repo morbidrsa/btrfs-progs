@@ -874,6 +874,8 @@ bool zoned_profile_supported(u64 map_type, bool rst)
 		/* Data RAID10 needs a raid-stripe-tree. */
 		if ((flags & BTRFS_BLOCK_GROUP_RAID10) && rst)
 			return true;
+		if ((flags & BTRFS_BLOCK_GROUP_RAID56_MASK) && rst)
+			return true;
 	} else {
 		/* We can support DUP on metadata/system. */
 		if (flags & BTRFS_BLOCK_GROUP_DUP)

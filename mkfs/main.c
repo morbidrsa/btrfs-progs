@@ -1868,12 +1868,13 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
 			error("cannot enable mixed-bg in zoned mode");
 			exit(1);
 		}
-
-		if (features.incompat_flags & BTRFS_FEATURE_INCOMPAT_RAID56) {
+#if !EXPERIMENTAL
+		if (features.incompat_flags & BTRFS_FEATURE_INCOMPAT_RAID56 &&
+		    !(features.incompat_flags & BTRFS_FEATURE_INCOMPAT_RAID_STRIPE_TREE)) {
 			error("cannot enable RAID5/6 in zoned mode");
 			exit(1);
 		}
-
+#endif
 		if (blkid_version < 2380)
 			warning("libblkid < 2.38 does not support zoned mode's superblock location, update recommended");
 	}
@@ -2001,6 +2002,8 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
 		case BTRFS_BLOCK_GROUP_RAID0:
 		case BTRFS_BLOCK_GROUP_RAID10:
 #if EXPERIMENTAL
+		case BTRFS_BLOCK_GROUP_RAID5:
+		case BTRFS_BLOCK_GROUP_RAID6:
 			features.incompat_flags |= BTRFS_FEATURE_INCOMPAT_RAID_STRIPE_TREE;
 #endif
 			break;
