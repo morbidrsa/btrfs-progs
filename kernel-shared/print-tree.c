@@ -768,6 +768,7 @@ void print_key_type(FILE *stream, u64 objectid, u8 type)
 		[BTRFS_UUID_KEY_SUBVOL]		= "UUID_KEY_SUBVOL",
 		[BTRFS_UUID_KEY_RECEIVED_SUBVOL] = "UUID_KEY_RECEIVED_SUBVOL",
 		[BTRFS_RAID_STRIPE_KEY]		= "RAID_STRIPE",
+		[BTRFS_RAID_STRIPE_PARITY_KEY]	= "RAID_STRIPE_PARITY",
 	};
 
 	if (type == 0 && objectid == BTRFS_FREE_SPACE_OBJECTID) {
@@ -1648,6 +1649,7 @@ void __btrfs_print_leaf(struct extent_buffer *eb, unsigned int mode)
 			print_temporary_item(eb, ptr, objectid, offset);
 			break;
 		case BTRFS_RAID_STRIPE_KEY:
+		case BTRFS_RAID_STRIPE_PARITY_KEY:
 			print_raid_stripe_key(eb, item_size, ptr);
 			break;
 		case BTRFS_DEV_REPLACE_KEY:
