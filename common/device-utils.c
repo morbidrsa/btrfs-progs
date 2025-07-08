@@ -241,8 +241,6 @@ int btrfs_prepare_device(int fd, const char *file, u64 *byte_count_ret,
 		error("unable to determine size of %s", file);
 		return 1;
 	}
-	if (max_byte_count)
-		byte_count = min(byte_count, max_byte_count);
 
 	if (opflags & PREP_DEVICE_ZONED) {
 		ret = btrfs_get_zone_info(fd, file, &zinfo);
@@ -271,6 +269,8 @@ int btrfs_prepare_device(int fd, const char *file, u64 *byte_count_ret,
 				}
 				goto err;
 			}
+			if (zinfo->use_zone_capacity)
+				byte_count = zinfo->total_zone_capacity << SECTOR_SHIFT;
 		}
 	} else if (opflags & PREP_DEVICE_DISCARD) {
 		/*
@@ -285,6 +285,9 @@ int btrfs_prepare_device(int fd, const char *file, u64 *byte_count_ret,
 			device_discard_blocks(fd, 0, byte_count);
 		}
 	}
+
+	if (max_byte_count)
+		byte_count = min(byte_count, max_byte_count);
 
 	ret = zero_dev_clamped(fd, zinfo, 0, ZERO_DEV_BYTES, byte_count);
 	for (i = 0 ; !ret && i < BTRFS_SUPER_MIRROR_MAX; i++)

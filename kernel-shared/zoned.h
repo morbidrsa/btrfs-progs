@@ -77,6 +77,8 @@ struct btrfs_zoned_device_info {
 	atomic_t                active_zones_left;
 	unsigned long           *active_zones;
 	bool			emulated;
+	bool			use_zone_capacity;
+	u64			total_zone_capacity;
 };
 
 enum btrfs_zoned_model zoned_model(const char *file);

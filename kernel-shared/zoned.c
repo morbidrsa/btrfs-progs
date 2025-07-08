@@ -411,11 +411,16 @@ static int report_zones(int fd, const char *file,
 		if (!rep->nr_zones)
 			break;
 
+		if (rep->flags & BLK_ZONE_REP_CAPACITY)
+			zinfo->use_zone_capacity = true;
+
 		for (i = 0; i < rep->nr_zones; i++) {
 			if (nreported >= zinfo->nr_zones)
 				break;
 			memcpy(&zinfo->zones[nreported], &zone[i],
 			       sizeof(struct blk_zone));
+			if (zinfo->use_zone_capacity)
+				zinfo->total_zone_capacity += zone[i].capacity;
 			switch (zone[i].cond) {
 			case BLK_ZONE_COND_EMPTY:
 				break;
