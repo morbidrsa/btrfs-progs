@@ -1172,6 +1172,48 @@ static int btrfs_load_block_group_raid10(struct btrfs_fs_info *fs_info,
 	return 0;
 }
 
+static int btrfs_load_block_group_raid56(struct btrfs_fs_info *fs_info,
+					 struct btrfs_block_group *bg,
+					 struct map_lookup *map,
+					 struct zone_info *zone_info,
+					 unsigned long *active, u64 last_alloc)
+{
+	int nr_parity = btrfs_nr_parity_stripes(map->type);
+
+	if (!(map->type & BTRFS_BLOCK_GROUP_DATA)) {
+		btrfs_err(fs_info, "zoned: only data profile is supported for %s",
+			  btrfs_bg_type_to_raid_name(map->type));
+		return -EINVAL;
+	}
+
+	if (!fs_info->stripe_root) {
+		btrfs_err(fs_info, "zoned: data %s needs raid-stripe-tree",
+			  btrfs_bg_type_to_raid_name(map->type));
+		return -EINVAL;
+	}
+
+	for (int i = 0; i < map->num_stripes; i++) {
+		if (zone_info[i].alloc_offset == WP_MISSING_DEV ||
+		    zone_info[i].alloc_offset == WP_CONVENTIONAL)
+			continue;
+
+		if (test_bit(0, active) != test_bit(i, active))
+			return -EIO;
+		else if (test_bit(0, active))
+			bg->zone_is_active = 1;
+	}
+
+	for (int i = 0; i < map->num_stripes - nr_parity; i++) {
+		if (zone_info[i].alloc_offset == WP_MISSING_DEV ||
+		    zone_info[i].alloc_offset == WP_CONVENTIONAL)
+			continue;
+		bg->zone_capacity += zone_info[i].capacity;
+		bg->alloc_offset += zone_info[i].alloc_offset;
+	}
+
+	return 0;
+}
+
 int btrfs_load_block_group_zone_info(struct btrfs_fs_info *fs_info,
 				     struct btrfs_block_group *cache)
 {
@@ -1276,6 +1318,8 @@ int btrfs_load_block_group_zone_info(struct btrfs_fs_info *fs_info,
 		break;
 	case BTRFS_BLOCK_GROUP_RAID5:
 	case BTRFS_BLOCK_GROUP_RAID6:
+		ret = btrfs_load_block_group_raid56(fs_info, cache, map, zone_info, active, last_alloc);
+		break;
 	default:
 		error("zoned: profile %s not yet supported",
 		      btrfs_bg_type_to_raid_name(map->type));
