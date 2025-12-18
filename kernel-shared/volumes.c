@@ -763,23 +763,39 @@ static u64 dev_extent_search_start(struct btrfs_device *device, u64 start)
 	}
 }
 
-static bool dev_extent_hole_check_zoned(struct btrfs_device *device,
+static bool dev_extent_hole_check_zoned(struct btrfs_device *device, u64 type,
 					u64 *hole_start, u64 *hole_size,
 					u64 num_bytes)
 {
-	u64 pos;
+	u64 zone_size = device->zone_info->zone_size;
+	bool changed = false;
 
 	ASSERT(IS_ALIGNED(*hole_start, device->zone_info->zone_size));
 
-	pos = btrfs_find_allocatable_zones(device, *hole_start,
-					   *hole_start + *hole_size, num_bytes);
-	if (pos != *hole_start) {
-		*hole_size = *hole_start + *hole_size - pos;
-		*hole_start = pos;
-		return true;
-	}
+	while (*hole_size > 0) {
+		bool sequential;
+		u64 pos;
 
-	return false;
+		pos = btrfs_find_allocatable_zones(device, *hole_start,
+				*hole_start + *hole_size, num_bytes);
+		if (pos != *hole_start) {
+			*hole_size = *hole_start + *hole_size - pos;
+			*hole_start = pos;
+			return true;
+		}
+
+		sequential = btrfs_dev_is_sequential(device, pos);
+		if (type & BTRFS_BLOCK_GROUP_DATA && sequential)
+			return false;
+
+		if (!(type & BTRFS_BLOCK_GROUP_DATA) && !sequential)
+			return false;
+
+		*hole_start += zone_size;
+		*hole_size -= zone_size;
+		changed = true;
+	}
+	return changed;
 }
 
 /**
@@ -794,15 +810,15 @@ static bool dev_extent_hole_check_zoned(struct btrfs_device *device,
  * position for allocation. Returns true if hole position is updated, false
  * otherwise.
  */
-static bool dev_extent_hole_check(struct btrfs_device *device, u64 *hole_start,
-				  u64 *hole_size, u64 num_bytes)
+static bool dev_extent_hole_check(struct btrfs_device *device, u64 type,
+				  u64 *hole_start, u64 *hole_size, u64 num_bytes)
 {
 	switch (device->fs_devices->chunk_alloc_policy) {
 	case BTRFS_CHUNK_ALLOC_REGULAR:
 		/* No check */
 		break;
 	case BTRFS_CHUNK_ALLOC_ZONED:
-		return dev_extent_hole_check_zoned(device, hole_start,
+		return dev_extent_hole_check_zoned(device, type, hole_start,
 						   hole_size, num_bytes);
 	default:
 		BUG();
@@ -814,6 +830,7 @@ static bool dev_extent_hole_check(struct btrfs_device *device, u64 *hole_start,
 /*
  * find_free_dev_extent - find free space in the specified device
  * @device:	  the device which we search the free space in
+ * @type:         the block_group type we want to allocate
  * @num_bytes:	  the size of the free space that we need
  * @start:	  store the start of the free space.
  * @len:	  the size of the free space. that we find, or the size
@@ -831,7 +848,7 @@ static bool dev_extent_hole_check(struct btrfs_device *device, u64 *hole_start,
  * But if we don't find suitable free space, it is used to store the size of
  * the max free space.
  */
-static int find_free_dev_extent(struct btrfs_device *device,
+static int find_free_dev_extent(struct btrfs_device *device, u64 type,
 			        u64 num_bytes, u64 *start, u64 *len)
 {
 	struct btrfs_key key;
@@ -907,7 +924,7 @@ again:
 
 		if (key.offset > search_start) {
 			hole_size = key.offset - search_start;
-			dev_extent_hole_check(device, &search_start, &hole_size,
+			dev_extent_hole_check(device, type, &search_start, &hole_size,
 					      num_bytes);
 
 			if (hole_size > max_hole_size) {
@@ -947,8 +964,8 @@ next:
 	 */
 	if (search_end > search_start) {
 		hole_size = search_end - search_start;
-		if (dev_extent_hole_check(device, &search_start, &hole_size,
-					  num_bytes)) {
+		if (dev_extent_hole_check(device, type, &search_start,
+					  &hole_size, num_bytes)) {
 			btrfs_release_path(path);
 			goto again;
 		}
@@ -1028,12 +1045,12 @@ err:
  * Allocate one free dev extent and insert it into the fs.
  */
 static int btrfs_alloc_dev_extent(struct btrfs_trans_handle *trans,
-				  struct btrfs_device *device,
+				  struct btrfs_device *device, u64 type,
 				  u64 chunk_offset, u64 num_bytes, u64 *start)
 {
 	int ret;
 
-	ret = find_free_dev_extent(device, num_bytes, start, NULL);
+	ret = find_free_dev_extent(device, type, num_bytes, start, NULL);
 	if (ret)
 		return ret;
 	return btrfs_insert_dev_extent(trans, device, chunk_offset, num_bytes,
@@ -1598,8 +1615,8 @@ static int create_chunk(struct btrfs_trans_handle *trans,
 			list_move(&device->dev_list, dev_list);
 
 		if (!ctl->dev_offset) {
-			ret = btrfs_alloc_dev_extent(trans, device, key.offset,
-					ctl->stripe_size, &dev_offset);
+			ret = btrfs_alloc_dev_extent(trans, device, ctl->type,
+					key.offset, ctl->stripe_size, &dev_offset);
 			if (ret < 0)
 				goto out_chunk_map;
 		} else {
